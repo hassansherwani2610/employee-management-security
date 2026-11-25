@@ -1,11 +1,12 @@
 # Employee Management API
 
-A production-style **Spring Boot 4 REST API** for managing departments, employees and leave requests. It is built on **Spring Data JPA and Hibernate** with **PostgreSQL**, and uses a clean layered architecture, DTO-based contracts, centralized validation, global exception handling and request logging.
+A production-style **Spring Boot 4 REST API** for managing departments, employees and leave requests. It is built on **Spring Data JPA and Hibernate** with **PostgreSQL**, uses **Redis** for caching, and has a clean layered architecture, DTO-based contracts, centralized validation, global exception handling and request logging.
 
 ![Java](https://img.shields.io/badge/Java-21-orange?logo=openjdk&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.1.1-6DB33F?logo=springboot&logoColor=white)
 ![Gradle](https://img.shields.io/badge/Gradle-9.7.1-02303A?logo=gradle&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791?logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![OpenAPI](https://img.shields.io/badge/OpenAPI-Swagger%20UI-85EA2D?logo=swagger&logoColor=black)
 ![Status](https://img.shields.io/badge/Status-Active-brightgreen)
@@ -24,12 +25,13 @@ A production-style **Spring Boot 4 REST API** for managing departments, employee
 8. [API Reference](#8-api-reference)
 9. [Business Rules and Validation](#9-business-rules-and-validation)
 10. [Error Handling](#10-error-handling)
-11. [Configuration and Profiles](#11-configuration-and-profiles)
-12. [Getting Started](#12-getting-started)
-13. [Usage Guide](#13-usage-guide)
-14. [Design Decisions](#14-design-decisions)
-15. [Current Limitations](#15-current-limitations)
-16. [Author](#16-author)
+11. [Caching with Redis](#11-caching-with-redis)
+12. [Configuration and Profiles](#12-configuration-and-profiles)
+13. [Getting Started](#13-getting-started)
+14. [Usage Guide](#14-usage-guide)
+15. [Design Decisions](#15-design-decisions)
+16. [Current Limitations](#16-current-limitations)
+17. [Author](#17-author)
 
 ---
 
@@ -37,7 +39,9 @@ A production-style **Spring Boot 4 REST API** for managing departments, employee
 
 Employee Management API lets an organization maintain its **departments**, register and search **employees**, and run a complete **leave workflow**: employees request leave, requests are approved, rejected or cancelled, and annual leave balances are enforced against a configurable allowance.
 
-The project was built as the month 2 hands-on task of a Java internship (Spring and Spring Boot fundamentals). It covers the full topic list: IoC and dependency injection, auto-configuration and starters, profiles, REST APIs with Spring Web, request/response handling, exception management, validation, logging and configuration management. Where the task suggested in-memory data, this version goes further and persists everything in **PostgreSQL through Spring Data JPA and Hibernate**.
+The project began as the month 2 hands-on task of a Java internship (Spring and Spring Boot fundamentals). It covers the full topic list: IoC and dependency injection, auto-configuration and starters, profiles, REST APIs with Spring Web, request/response handling, exception management, validation, logging and configuration management. Where the task suggested in-memory data, this version goes further and persists everything in **PostgreSQL through Spring Data JPA and Hibernate**.
+
+For month 3, **Redis caching** was added on top of the existing project using the Spring Cache abstraction. Only the lookups that benefit from caching are cached, and the reasons for what is left uncached are documented in [section 11](#11-caching-with-redis).
 
 ---
 
@@ -102,6 +106,8 @@ The project was built as the month 2 hands-on task of a Java internship (Spring 
 - Filter by employee, status, type and date window
 
 **Platform**
+- Redis caching for single department and single employee lookups, with per-cache expiry times and automatic invalidation on update and delete
+- Cache failures never break the API: if Redis is unavailable, requests fall back to the database
 - Consistent JSON envelope for every success and error response
 - Global exception handling with field-level validation errors
 - Pagination (default 10, maximum 50) and whitelisted sorting on every list endpoint
@@ -122,19 +128,20 @@ The project was built as the month 2 hands-on task of a Java internship (Spring 
 | Framework | Spring Boot 4.1.1 |
 | Web | Spring Web MVC (REST controllers) |
 | Persistence | Spring Data JPA, Hibernate, PostgreSQL 17 |
+| Caching | Spring Cache abstraction, Spring Data Redis, Redis 7 |
 | Validation | Jakarta Bean Validation (Hibernate Validator) |
 | API docs | springdoc-openapi 3.0.3 (Swagger UI) |
 | Monitoring | Spring Boot Actuator (`health`, `info`) |
 | Utilities | Lombok |
 | Build tool | Gradle 9.7.1 (Gradle Wrapper) |
-| Database runtime | Docker Compose |
+| Local infrastructure | Docker Compose (PostgreSQL and Redis) |
 | Testing | JUnit 5, Spring Boot Test |
 | Version control | Git, GitHub and GitLab (dual remotes) |
 | IDE | IntelliJ IDEA |
 
 ### Concepts applied
 
-Layered architecture, DTO pattern, constructor-based dependency injection, Spring Data repositories, JPA Specifications for dynamic filtering, entity graphs to avoid N+1 queries, optimistic locking, JPA auditing, `@ConfigurationProperties`, profile-based configuration, centralized exception handling with `@RestControllerAdvice`, servlet filters with MDC logging.
+Layered architecture, DTO pattern, constructor-based dependency injection, Spring Data repositories, JPA Specifications for dynamic filtering, entity graphs to avoid N+1 queries, optimistic locking, JPA auditing, `@ConfigurationProperties`, profile-based configuration, centralized exception handling with `@RestControllerAdvice`, servlet filters with MDC logging, cache-aside pattern with TTL-based expiry and explicit eviction, transaction-aware caching.
 
 ---
 
@@ -148,6 +155,8 @@ flowchart LR
     S --> M["mapper<br/>entity to DTO"]
     S --> SP["specification<br/>dynamic filters"]
     S --> R["repository<br/>Spring Data JPA"]
+    S -.cache-aside.-> RC["Spring Cache<br/>@Cacheable / @CacheEvict"]
+    RC --> RD[("Redis")]
     R --> DB[("PostgreSQL")]
     C -.errors.-> EH["exception<br/>GlobalExceptionHandler"]
     S -.errors.-> EH
@@ -158,14 +167,14 @@ flowchart LR
 | Filter | `com.hassan.ems.filter` | Generates a request ID, adds it to the logging context and response header, logs method, path, status and duration. |
 | Controller | `com.hassan.ems.controller` | HTTP mapping, `@Valid` request validation, wraps results in `ApiResponse`. No business logic. |
 | Service (contract) | `com.hassan.ems.service` | Interfaces describing each module's operations. |
-| Service (logic) | `com.hassan.ems.service.impl` | Business rules: uniqueness, referential checks, leave rules, sort whitelisting, transactions. |
+| Service (logic) | `com.hassan.ems.service.impl` | Business rules: uniqueness, referential checks, leave rules, sort whitelisting, transactions. Cache annotations live here. |
 | Mapper | `com.hassan.ems.mapper` | Converts requests to entities and entities to response DTOs; normalizes input (trim, case). |
 | Specification | `com.hassan.ems.specification` | Reusable, composable query filters for employees and leave requests. |
 | Repository | `com.hassan.ems.repository` | Spring Data JPA repositories, custom JPQL queries and entity graphs. |
 | Entity | `com.hassan.ems.entity` | JPA entities extending `BaseEntity` (id, version, audit timestamps). |
 | DTO | `com.hassan.ems.dto` | Request objects with validation rules and response objects. Entities are never exposed. |
 | Exception | `com.hassan.ems.exception` | Domain exceptions and the global handler that maps them to HTTP responses. |
-| Config | `com.hassan.ems.config` | JPA auditing, OpenAPI metadata, typed leave properties. |
+| Config | `com.hassan.ems.config` | JPA auditing, OpenAPI metadata, typed leave properties, Redis cache manager and cache names. |
 
 ---
 
@@ -175,7 +184,7 @@ flowchart LR
 employee-management-api/
 ├── build.gradle                       # Dependencies, Java 21 toolchain
 ├── settings.gradle
-├── docker-compose.yml                 # PostgreSQL 17 for local development
+├── docker-compose.yml                 # PostgreSQL 17 and Redis 7 for local development
 ├── .env.example                       # Template for local secrets (copy to .env)
 ├── gradlew / gradlew.bat              # Gradle Wrapper scripts
 ├── gradle/wrapper/                    # Gradle 9.7.1 distribution config
@@ -184,6 +193,8 @@ employee-management-api/
     │   ├── java/com/hassan/ems/
     │   │   ├── EmployeeManagementApiApplication.java
     │   │   ├── config/
+    │   │   │   ├── CacheConfig.java              # Redis cache manager, TTLs, error handling
+    │   │   │   ├── CacheNames.java               # Cache name constants
     │   │   │   ├── JpaAuditingConfig.java
     │   │   │   ├── LeaveProperties.java          # ems.leave.* settings
     │   │   │   └── OpenApiConfig.java
@@ -210,7 +221,7 @@ employee-management-api/
     │   │   ├── mapper/                           # Department, Employee, Leave mappers
     │   │   ├── repository/                       # Department, Employee, LeaveRequest repositories
     │   │   ├── service/                          # Service interfaces
-    │   │   │   └── impl/                         # Service implementations
+    │   │   │   └── impl/                         # Service implementations (cache annotations here)
     │   │   ├── specification/                    # Employee and leave filters
     │   │   └── util/DateUtils.java               # Working-day calculation
     │   └── resources/
@@ -289,23 +300,23 @@ Base path: `/api/v1`. Interactive documentation is available at **`/swagger-ui.h
 
 ### Departments
 
-| Method | Endpoint | Description | Success |
-|--------|----------|-------------|---------|
-| POST | `/departments` | Create a department | 201 |
-| GET | `/departments/{id}` | Get one department | 200 |
-| GET | `/departments?search=&page=&size=&sort=` | List, search by name or code | 200 |
-| PUT | `/departments/{id}` | Update a department | 200 |
-| DELETE | `/departments/{id}` | Delete (blocked if it has employees) | 200 |
+| Method | Endpoint | Description | Success | Cache |
+|--------|----------|-------------|---------|-------|
+| POST | `/departments` | Create a department | 201 | none |
+| GET | `/departments/{id}` | Get one department | 200 | cached (30 min) |
+| GET | `/departments?search=&page=&size=&sort=` | List, search by name or code | 200 | not cached |
+| PUT | `/departments/{id}` | Update a department | 200 | evicts the department and all cached employees |
+| DELETE | `/departments/{id}` | Delete (blocked if it has employees) | 200 | evicts the department |
 
 ### Employees
 
-| Method | Endpoint | Description | Success |
-|--------|----------|-------------|---------|
-| POST | `/employees` | Create an employee | 201 |
-| GET | `/employees/{id}` | Get one employee | 200 |
-| GET | `/employees?search=&departmentId=&status=&page=&size=&sort=` | List with search and filters | 200 |
-| PUT | `/employees/{id}` | Update an employee | 200 |
-| DELETE | `/employees/{id}` | Delete (blocked if leave history exists) | 200 |
+| Method | Endpoint | Description | Success | Cache |
+|--------|----------|-------------|---------|-------|
+| POST | `/employees` | Create an employee | 201 | none |
+| GET | `/employees/{id}` | Get one employee | 200 | cached (10 min) |
+| GET | `/employees?search=&departmentId=&status=&page=&size=&sort=` | List with search and filters | 200 | not cached |
+| PUT | `/employees/{id}` | Update an employee | 200 | evicts the employee |
+| DELETE | `/employees/{id}` | Delete (blocked if leave history exists) | 200 | evicts the employee |
 
 ### Leave requests
 
@@ -319,6 +330,8 @@ Base path: `/api/v1`. Interactive documentation is available at **`/swagger-ui.h
 | PATCH | `/leave-requests/{id}/approve` | Approve (comment optional) | 200 |
 | PATCH | `/leave-requests/{id}/reject` | Reject (comment required) | 200 |
 | PATCH | `/leave-requests/{id}/cancel` | Cancel | 200 |
+
+Leave endpoints are intentionally never cached (see [section 11](#11-caching-with-redis)).
 
 ### Operations
 
@@ -352,7 +365,7 @@ All list endpoints accept `page` (zero-based), `size` (default 10, maximum 50) a
 
 ## 9. Business Rules and Validation
 
-Field format rules are checked on the request DTOs (Bean Validation). Uniqueness, referential and workflow rules are enforced in the service layer, and database constraints act as the final safety net.
+Field format rules are checked on the request DTOs (Bean Validation). Uniqueness, referential and workflow rules are enforced in the service layer, and database constraints act as the final safety net. **None of these checks ever read from the cache**; they always query the database.
 
 ### Field validation
 
@@ -423,6 +436,8 @@ All errors use the same JSON envelope as successful responses, so clients parse 
 | Wrong HTTP method | 405 | `HttpRequestMethodNotSupportedException` |
 | Anything unexpected | 500 | Generic handler (details are logged, never returned to the client) |
 
+Errors are never cached: a request that fails (for example a `404` for a missing employee) does not store anything in Redis.
+
 ### Request tracing
 
 Every request gets a short-lived request ID that appears in every log line written while handling it and is returned in the `X-Request-Id` response header. Given an ID from a client, you can find the whole request in the logs:
@@ -433,34 +448,103 @@ Every request gets a short-lived request ID that appears in every log line writt
 
 ---
 
-## 11. Configuration and Profiles
+## 11. Caching with Redis
+
+Caching uses the **cache-aside** pattern through Spring's cache abstraction (`@Cacheable`, `@CacheEvict`) with **Redis** as the store. The first read of a record queries PostgreSQL and stores the result in Redis; later reads are served from Redis until the entry expires or the record changes.
+
+### What is cached
+
+| Cache name | Method | Key | TTL | Why |
+|------------|--------|-----|-----|-----|
+| `departments` | `DepartmentService.getById` | department id | 30 minutes | Small, read-heavy and rarely changes. Also shown inside every employee response. |
+| `employees` | `EmployeeService.getById` | employee id | 10 minutes | Single-key lookup with a high hit rate. |
+
+Redis keys look like `ems:departments::5` and `ems:employees::4`.
+
+### How entries are kept correct
+
+| Operation | Effect on the cache |
+|-----------|---------------------|
+| Employee `update` or `delete` | Evicts that employee's entry |
+| Department `delete` | Evicts that department's entry |
+| Department `update` | Evicts that department's entry **and the whole `employees` cache** |
+
+The last rule exists because an employee response embeds the department's name and code. Renaming a department would otherwise leave every cached employee in it showing the old name. Department updates are rare, so clearing the employees cache costs very little.
+
+Eviction runs only when the method completes successfully, so a failed update (validation error, conflict, not found) does not touch the cache. The cache manager is **transaction-aware**, so evictions are applied after the database transaction commits, and a rolled-back update cannot wipe a valid entry. The TTL is the final safety net for any rare stale read.
+
+### What is deliberately not cached
+
+| Not cached | Reason |
+|------------|--------|
+| `getAll` for departments and employees | The key would combine search text, filters, page, size and sort, so the hit rate is close to zero. Any write would also invalidate every page. |
+| All leave request reads, including `getById` | Status changes constantly (approve, reject, cancel), responses embed employee data that can go stale, and the read-to-write ratio is low. |
+| `GET /leave-requests/balance` | Two cheap indexed aggregate queries. Invalidation would have to follow approve, reject, cancel, create and update, including year changes, so the complexity outweighs the gain. |
+| Validation and business-rule reads | Existence and uniqueness checks, overlap checks, and the balance check used when submitting leave must always see the latest data. A stale answer would allow duplicates, overlapping leave or an overdrawn balance. |
+| Entity lookups used before writes (`findOrThrow`, `findDepartmentOrThrow`) | Writes need managed Hibernate entities. Caching them would break dirty checking and optimistic locking. |
+| JPA entities in general | Lazy proxies, detached state and `@Version` do not serialize safely. Only response DTOs are cached. |
+| Controller and repository level | Controllers return `ApiResponse` with a timestamp that would freeze. Repository-level caching would bypass service rules. Caching sits at the service layer only. |
+
+### Serialization
+
+Cached response DTOs (`DepartmentResponse`, `DepartmentSummaryResponse`, `EmployeeResponse`) implement `Serializable` and are stored using Java serialization. Spring Boot 4 uses Jackson 3 with Spring Data Redis 4, and the generic JSON serializer there does not enable default typing, so reading values back can fail with a `ClassCastException`. Java serialization works reliably with `@Cacheable`. A typed JSON serializer per cache is a possible improvement for readability in `redis-cli`.
+
+If a cached DTO class changes shape, old entries can fail to deserialize. They are treated as cache errors and logged, and the request falls back to the database. During development, `FLUSHALL` in `redis-cli` clears them.
+
+### If Redis is unavailable
+
+`CacheConfig` registers a `LoggingCacheErrorHandler`. A cache read or write failure is logged as a warning and the method simply runs against the database, so a Redis outage makes the API slower but does not break it.
+
+### Verifying the cache
+
+1. Start PostgreSQL and Redis (`docker compose up -d`) and run the app with the `dev` profile. SQL logging is enabled there.
+2. Call `GET /api/v1/employees/{id}` twice. The first call logs a `select` and the second logs no SQL.
+3. Inspect Redis:
+
+```bash
+docker exec -it employee-redis redis-cli -a <your REDIS_PASSWORD> KEYS "ems:*"
+docker exec -it employee-redis redis-cli -a <your REDIS_PASSWORD> TTL "ems:employees::4"
+```
+
+4. `PUT` the employee and `GET` it again; the `select` returns because the update evicted the entry.
+5. Rename its department with `PUT /api/v1/departments/{id}` and `GET` the employee again; it must show the new department name.
+6. Run `docker stop employee-redis` and `GET` an employee; the request still returns `200` and a cache warning appears in the log. Run `docker start employee-redis` afterwards.
+
+---
+
+## 12. Configuration and Profiles
 
 | Profile | File | Purpose |
 |---------|------|---------|
-| `dev` (default) | `application-dev.properties` | Local PostgreSQL, Hibernate creates and updates tables, SQL and bind values logged at debug level |
-| `prod` | `application-prod.properties` | Database settings from environment variables, Hibernate only validates the schema, quieter logging |
+| `dev` (default) | `application-dev.properties` | Local PostgreSQL and Redis, Hibernate creates and updates tables, SQL and bind values logged at debug level |
+| `prod` | `application-prod.properties` | Database and Redis settings from environment variables, Hibernate only validates the schema, quieter logging |
 
 Switch profiles with `SPRING_PROFILES_ACTIVE=prod` (or `--spring.profiles.active=prod`).
 
 | Setting | Where | Description |
 |---------|-------|-------------|
 | `DB_PASSWORD` | `.env` or environment | Database password (dev, and the Docker container) |
+| `REDIS_PASSWORD` | `.env` or environment | Redis password (dev, prod, and the Docker container) |
 | `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` | environment | Database connection (prod) |
+| `REDIS_HOST`, `REDIS_PORT`, `REDIS_PASSWORD` | environment | Redis connection (prod) |
+| `spring.data.redis.host`, `port`, `password` | `application-dev.properties` | Redis connection (dev: `localhost:6379`) |
 | `ems.leave.annual-allowance-days` | `application.properties` | Annual leave allowance per employee per year (1 to 60, default 20) |
 | `spring.data.web.pageable.max-page-size` | `application.properties` | Maximum page size (50) |
 
-A local `.env` file in the project root is imported automatically, so `DB_PASSWORD` works the same from IntelliJ, `bootRun` and Docker Compose. It is excluded from Git; commit changes to `.env.example` only.
+Cache names and TTLs are defined in `CacheNames` and `CacheConfig`.
+
+A local `.env` file in the project root is imported automatically, so `DB_PASSWORD` and `REDIS_PASSWORD` work the same from IntelliJ, `bootRun` and Docker Compose. It is excluded from Git; commit changes to `.env.example` only.
 
 > **Schema management:** the project intentionally uses Hibernate (`ddl-auto`) rather than a migration tool. In `dev`, Hibernate creates and updates tables automatically. In `prod`, `ddl-auto=validate` only checks the schema, so the tables must already exist.
 
 ---
 
-## 12. Getting Started
+## 13. Getting Started
 
 ### Prerequisites
 
 - **JDK 21**
-- **Docker** (for the PostgreSQL container)
+- **Docker** (for the PostgreSQL and Redis containers)
 - Git
 - No separate Gradle installation is needed; the Gradle Wrapper is included
 
@@ -476,7 +560,7 @@ git clone git@gitlab.com:HassanS10/employee-management-api.git
 cd employee-management-api
 ```
 
-### 1. Configure the database password
+### 1. Configure the passwords
 
 **macOS / Linux**
 
@@ -490,15 +574,21 @@ cp .env.example .env
 Copy-Item .env.example .env
 ```
 
-Open `.env` and replace `change_me` with a password of your choice.
+Open `.env` and replace `change_me` with a password of your choice for both `DB_PASSWORD` and `REDIS_PASSWORD`. Use letters, digits and underscores to avoid parsing problems.
 
-### 2. Start PostgreSQL
+### 2. Start PostgreSQL and Redis
 
 ```bash
 docker compose up -d
+docker compose ps
 ```
 
-This starts PostgreSQL 17 on `127.0.0.1:5432` with the database `employee_db` and a persistent volume. The first start initializes the database with the password from `.env`. If you change the password later, remove the old volume (`docker compose down -v`) so the database is re-initialized.
+This starts:
+
+- **PostgreSQL 17** on `127.0.0.1:5432` with the database `employee_db` and a persistent volume. The first start initializes the database with the password from `.env`. If you change the password later, remove the old volume (`docker compose down -v`) so the database is re-initialized.
+- **Redis 7** on `127.0.0.1:6379`, password-protected and limited to 128 MB with least-recently-used eviction. It has no volume because cached data is disposable.
+
+Both containers should report `healthy` after a few seconds.
 
 ### 3. Run the application
 
@@ -531,7 +621,7 @@ Or run `com.hassan.ems.EmployeeManagementApiApplication` from IntelliJ IDEA (set
 java -jar build/libs/employee-management-api-0.0.1-SNAPSHOT.jar
 ```
 
-> **Note:** the test suite includes a Spring context test that connects to the database, so PostgreSQL must be running during `./gradlew build`. To build without it, use `./gradlew build -x test`. When running the jar, start it from the project root so the `.env` file is found, or provide `DB_PASSWORD` as an environment variable.
+> **Note:** the test suite includes a Spring context test that connects to the database, so PostgreSQL must be running during `./gradlew build`. To build without it, use `./gradlew build -x test`. When running the jar, start it from the project root so the `.env` file is found, or provide `DB_PASSWORD` and `REDIS_PASSWORD` as environment variables.
 
 ### Run the tests
 
@@ -541,7 +631,7 @@ java -jar build/libs/employee-management-api-0.0.1-SNAPSHOT.jar
 
 ---
 
-## 13. Usage Guide
+## 14. Usage Guide
 
 A typical workflow, using `curl` (or the same requests in Swagger UI):
 
@@ -601,9 +691,21 @@ curl "http://localhost:8080/api/v1/employees?search=ali&departmentId=1&status=AC
 curl "http://localhost:8080/api/v1/leave-requests?status=PENDING&from=2026-12-01&to=2026-12-31"
 ```
 
+**7. See the cache work**
+
+```bash
+# First call reads PostgreSQL, the second is served from Redis (no SQL in the dev log)
+curl http://localhost:8080/api/v1/employees/1
+curl http://localhost:8080/api/v1/employees/1
+
+# Inspect the cached entry and its remaining lifetime
+docker exec -it employee-redis redis-cli -a <your REDIS_PASSWORD> KEYS "ems:*"
+docker exec -it employee-redis redis-cli -a <your REDIS_PASSWORD> TTL "ems:employees::1"
+```
+
 ---
 
-## 14. Design Decisions
+## 15. Design Decisions
 
 | Decision | Reason |
 |----------|--------|
@@ -622,25 +724,37 @@ curl "http://localhost:8080/api/v1/leave-requests?status=PENDING&from=2026-12-01
 | Typed configuration (`@ConfigurationProperties`) | The leave allowance is validated, documented and changeable without touching code. |
 | Single `GlobalExceptionHandler` and one response envelope | Consistent errors and no duplicated try/catch logic. |
 | Profiles and `.env` import | Same code runs locally and in production; secrets stay out of Git. |
+| Caching at the service layer, on DTOs only | Business rules still run, controllers keep their response envelope, and no entity ever reaches Redis. |
+| Cache only single-record lookups | They have a high hit rate and simple keys. Filtered lists and the leave workflow are expensive to invalidate and rarely repeat. |
+| Evict on update instead of writing the new value | The next read rebuilds the entry from committed data, which avoids caching a value from a transaction that later fails. |
+| Department update clears the employees cache | Employee responses embed department data, so they would otherwise go stale. |
+| Transaction-aware cache manager | Evictions happen after commit, so rolled-back changes cannot corrupt the cache. |
+| Per-cache TTLs | Departments change rarely (30 minutes); employees change more often and carry salary data (10 minutes). TTL is the safety net for stale entries. |
+| Cache errors are logged, not thrown | Redis is an optimization, not a dependency; an outage must not take the API down. |
+| Redis without a volume, with `maxmemory` and LRU eviction | Cached data is disposable and the cache can never grow without bound. |
+| Redis bound to `127.0.0.1` with a password | The cache is not reachable from outside the machine, and it holds salary data. |
 
 ---
 
-## 15. Current Limitations
+## 16. Current Limitations
 
 - **No authentication or authorization.** Every endpoint is open, including salary data and delete operations. Do not expose this API publicly as it stands.
+- **Cached responses include salary data** and are stored in Redis in plain serialized form. Redis is password-protected and bound to localhost for local use; a real deployment needs network isolation, TLS and access control for Redis as well.
+- **Caching is intentionally narrow.** Only single department and single employee lookups are cached. Lists, search results and all leave data always hit PostgreSQL.
+- **Cache values use Java serialization.** Changing a cached DTO can invalidate existing entries until they expire or are cleared.
 - **Schema is managed by Hibernate**, not a migration tool. `ddl-auto=update` in `dev` never drops or renames columns, and `prod` expects the tables to exist already.
-- **Test coverage is minimal.** The suite currently contains a Spring context smoke test only; there are no unit or integration tests for the business rules.
+- **Test coverage is minimal.** The suite currently contains a Spring context smoke test only; there are no unit or integration tests for the business rules or the cache behavior.
 - **Leave policy is deliberately simple:** one global annual allowance for `ANNUAL` leave, fixed Saturday/Sunday weekends and no public-holiday calendar.
 - **Departments and employees are hard-deleted** (when no dependent records exist); there is no soft delete or audit history.
-- **Only the database runs in Docker.** The application itself has no Dockerfile yet.
+- **Only PostgreSQL and Redis run in Docker.** The application itself has no Dockerfile yet.
 
 ### Possible next steps
 
-Spring Security with JWT and role-based access, Flyway migrations, unit and Testcontainers integration tests, a Dockerfile for the application, and a public-holiday calendar for leave calculation.
+Spring Security with JWT and role-based access, Flyway migrations, unit and Testcontainers integration tests (including cache hit, miss and eviction tests), a typed JSON serializer for cache values, cache hit-rate metrics, a Dockerfile for the application, and a public-holiday calendar for leave calculation.
 
 ---
 
-## 16. Author
+## 17. Author
 
 **Hassan Sherwani**
 Java Intern at Centegy Technologies | Backend-focused Software Engineer, Karachi, Pakistan
@@ -653,5 +767,3 @@ Java Intern at Centegy Technologies | Backend-focused Software Engineer, Karachi
 **Core skills:** Java, Spring Boot, Microservices, Apache Kafka, React JS, SQL (MySQL, PostgreSQL), Docker, Kong API Gateway, Prometheus, Grafana
 
 ---
-
-_Built as a learning-focused project to strengthen Java, Spring Boot, JPA/Hibernate, clean architecture, and backend development skills._

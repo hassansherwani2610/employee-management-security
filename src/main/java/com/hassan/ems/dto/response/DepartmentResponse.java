@@ -5,13 +5,16 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
+import java.io.Serializable;
 import java.time.Instant;
 
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class DepartmentResponse {
+public class DepartmentResponse implements Serializable {
+    private static final long serialVersionUID = 1L;
+
     private Long id;
     private String name;
     private String code;

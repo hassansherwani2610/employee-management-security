@@ -1,5 +1,6 @@
 package com.hassan.ems.service.impl;
 
+import com.hassan.ems.config.CacheNames;
 import com.hassan.ems.dto.request.EmployeeRequest;
 import com.hassan.ems.dto.response.EmployeeResponse;
 import com.hassan.ems.dto.response.PageResponse;
@@ -17,6 +18,8 @@ import com.hassan.ems.repository.LeaveRequestRepository;
 import com.hassan.ems.service.EmployeeService;
 import com.hassan.ems.specification.EmployeeSpecification;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -84,6 +87,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.EMPLOYEES, key = "#id")
     public EmployeeResponse getById(Long id) {
         return employeeMapper.toResponse(findOrThrow(id));
     }
@@ -115,6 +119,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.EMPLOYEES, key = "#id")
     public EmployeeResponse update(Long id, EmployeeRequest request) {
         Employee employee = findOrThrow(id);
 
@@ -130,6 +135,7 @@ public class EmployeeServiceImpl implements EmployeeService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.EMPLOYEES, key = "#id")
     public void delete(Long id) {
         Employee employee = findOrThrow(id);
         if (leaveRequestRepository.existsByEmployeeId(id)) {

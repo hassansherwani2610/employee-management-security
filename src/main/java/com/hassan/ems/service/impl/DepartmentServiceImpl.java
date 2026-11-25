@@ -1,5 +1,6 @@
 package com.hassan.ems.service.impl;
 
+import com.hassan.ems.config.CacheNames;
 import com.hassan.ems.dto.request.DepartmentRequest;
 import com.hassan.ems.dto.response.DepartmentResponse;
 import com.hassan.ems.dto.response.PageResponse;
@@ -13,6 +14,9 @@ import com.hassan.ems.repository.DepartmentRepository;
 import com.hassan.ems.repository.EmployeeRepository;
 import com.hassan.ems.service.DepartmentService;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
@@ -77,6 +81,7 @@ public class DepartmentServiceImpl implements DepartmentService {
     }
 
     @Override
+    @Cacheable(cacheNames = CacheNames.DEPARTMENTS, key = "#id")
     public DepartmentResponse getById(Long id) {
         return departmentMapper.toResponse(findOrThrow(id));
     }
@@ -92,6 +97,10 @@ public class DepartmentServiceImpl implements DepartmentService {
 
     @Override
     @Transactional
+    @Caching(evict = {
+            @CacheEvict(cacheNames = CacheNames.DEPARTMENTS, key = "#id"),
+            @CacheEvict(cacheNames = CacheNames.EMPLOYEES, allEntries = true)
+    })
     public DepartmentResponse update(Long id, DepartmentRequest request) {
         Department department = findOrThrow(id);
 
@@ -107,6 +116,7 @@ public class DepartmentServiceImpl implements DepartmentService {
 
     @Override
     @Transactional
+    @CacheEvict(cacheNames = CacheNames.DEPARTMENTS, key = "#id")
     public void delete(Long id) {
         Department department = findOrThrow(id);
         if (employeeRepository.existsByDepartmentId(id)) {
