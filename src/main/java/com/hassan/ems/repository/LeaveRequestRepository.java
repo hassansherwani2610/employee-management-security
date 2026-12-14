@@ -56,4 +56,7 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
     @Override
     @EntityGraph(attributePaths = "employee")
     Page<LeaveRequest> findAll(Specification<LeaveRequest> spec, Pageable pageable);
+
+    @Query("select l.employee.id from LeaveRequest l where l.id = :id")
+    Optional<Long> findEmployeeIdById(@Param("id") Long id);
 }

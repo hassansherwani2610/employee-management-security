@@ -25,4 +25,6 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     @Override
     @EntityGraph(attributePaths = "department")
     Page<Employee> findAll(Specification<Employee> spec, Pageable pageable);
+
+    Optional<Employee> findByEmail(String email);
 }
