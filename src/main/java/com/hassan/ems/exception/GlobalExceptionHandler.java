@@ -15,6 +15,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import java.util.LinkedHashMap;
@@ -23,6 +26,15 @@ import java.util.Map;
 @Slf4j
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private ResponseEntity<ApiResponse<Void>> respond(HttpStatus status, String message) {
+        return ResponseEntity.status(status).body(ApiResponse.error(message));
+    }
+
+    private <T> ResponseEntity<ApiResponse<T>> respond(HttpStatus status, String message, T data) {
+        return ResponseEntity.status(status).body(ApiResponse.error(message, data));
+    }
+
     @ExceptionHandler(ResourceNotFoundException.class)
     public ResponseEntity<ApiResponse<Void>> handleNotFound(ResourceNotFoundException ex) {
         log.warn("Not found: {}", ex.getMessage());
@@ -118,11 +130,21 @@ public class GlobalExceptionHandler {
         return respond(HttpStatus.CONFLICT, "This record was modified by someone else. Please reload and try again.");
     }
 
-    private ResponseEntity<ApiResponse<Void>> respond(HttpStatus status, String message) {
-        return ResponseEntity.status(status).body(ApiResponse.error(message));
+    @ExceptionHandler(BadCredentialsException.class)
+    public ResponseEntity<ApiResponse<Void>> handleBadCredentials(BadCredentialsException ex) {
+        log.warn("Authentication failed: {}", ex.getMessage());
+        return respond(HttpStatus.UNAUTHORIZED, ex.getMessage());
     }
 
-    private <T> ResponseEntity<ApiResponse<T>> respond(HttpStatus status, String message, T data) {
-        return ResponseEntity.status(status).body(ApiResponse.error(message, data));
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAuthentication(AuthenticationException ex) {
+        log.warn("Authentication required: {}", ex.getMessage());
+        return respond(HttpStatus.UNAUTHORIZED, "Authentication is required to access this resource");
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAccessDenied(AccessDeniedException ex) {
+        log.warn("Access denied: {}", ex.getMessage());
+        return respond(HttpStatus.FORBIDDEN, "You do not have permission to perform this action");
     }
 }

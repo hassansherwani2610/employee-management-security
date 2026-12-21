@@ -13,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -27,18 +28,21 @@ public class EmployeeController {
     }
 
     @PostMapping("/employees")
+    @PreAuthorize("hasAnyRole('ADMIN','HR')")
     @Operation(summary = "Create an employee")
     public ResponseEntity<ApiResponse<EmployeeResponse>> create(@Valid @RequestBody EmployeeRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.success("Employee created successfully", employeeService.create(request)));
     }
 
     @GetMapping("/employees/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','HR') or @authz.isSelf(#id)")
     @Operation(summary = "Get an employee by id")
     public ResponseEntity<ApiResponse<EmployeeResponse>> getById(@PathVariable Long id) {
         return ResponseEntity.ok(ApiResponse.success("Employee fetched successfully", employeeService.getById(id)));
     }
 
     @GetMapping("/employees")
+    @PreAuthorize("hasAnyRole('ADMIN','HR')")
     @Operation(summary = "List employees (search, filter by department/status, paginated, sortable)")
     public ResponseEntity<ApiResponse<PageResponse<EmployeeResponse>>> getAll(
             @RequestParam(required = false) String search,
@@ -51,12 +55,14 @@ public class EmployeeController {
     }
 
     @PutMapping("/employees/{id}")
+    @PreAuthorize("hasAnyRole('ADMIN','HR')")
     @Operation(summary = "Update an employee")
     public ResponseEntity<ApiResponse<EmployeeResponse>> update(@PathVariable Long id, @Valid @RequestBody EmployeeRequest request) {
         return ResponseEntity.ok(ApiResponse.success("Employee updated successfully", employeeService.update(id, request)));
     }
 
     @DeleteMapping("/employees/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Delete an employee")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         employeeService.delete(id);

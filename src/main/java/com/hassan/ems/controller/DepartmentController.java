@@ -12,6 +12,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -26,6 +27,7 @@ public class DepartmentController {
     }
 
     @PostMapping("/departments")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Create a department")
     public ResponseEntity<ApiResponse<DepartmentResponse>> create(@Valid @RequestBody DepartmentRequest request) {
         DepartmentResponse response = departmentService.create(request);
@@ -51,6 +53,7 @@ public class DepartmentController {
     }
 
     @PutMapping("/departments/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Update a department")
     public ResponseEntity<ApiResponse<DepartmentResponse>> update(@PathVariable Long id, @Valid @RequestBody DepartmentRequest request) {
         DepartmentResponse response = departmentService.update(id, request);
@@ -58,6 +61,7 @@ public class DepartmentController {
     }
 
     @DeleteMapping("/departments/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
     @Operation(summary = "Delete a department")
     public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
         departmentService.delete(id);
