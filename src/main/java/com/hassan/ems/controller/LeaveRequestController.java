@@ -39,7 +39,7 @@ public class LeaveRequestController {
 
 
     @PostMapping("/leave-requests")
-    @PreAuthorize("hasAnyRole('ADMIN','HR') or @authz.isSelf(#request.employeeId)")
+    @PreAuthorize("hasAnyRole('ADMIN','HR') or @authz.isSelf(#request.getEmployeeId)")
     @Operation(summary = "Submit a leave request")
     public ResponseEntity<ApiResponse<LeaveResponse>> create(@Valid @RequestBody LeaveCreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
