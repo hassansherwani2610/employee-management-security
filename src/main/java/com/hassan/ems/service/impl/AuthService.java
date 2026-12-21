@@ -1,4 +1,4 @@
-package com.hassan.ems.service;
+package com.hassan.ems.service.impl;
 
 import com.hassan.ems.dto.request.LoginRequest;
 import com.hassan.ems.dto.request.RegisterRequest;

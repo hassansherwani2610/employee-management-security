@@ -12,6 +12,10 @@ public interface UserRepository extends JpaRepository<User, Long> {
     @EntityGraph(attributePaths = "employee")
     Optional<User> findByEmail(String email);
 
+    @EntityGraph(attributePaths = "employee")
+    @Override
+    Optional<User> findById(Long id);
+
     boolean existsByEmail(String email);
 
     boolean existsByRole(Role role);

@@ -1,4 +1,4 @@
-package com.hassan.ems.service;
+package com.hassan.ems.service.impl;
 
 import com.hassan.ems.dto.response.UserResponse;
 import com.hassan.ems.entity.User;
@@ -21,15 +21,16 @@ public class UserService {
 
     @Transactional
     public UserResponse changeRole(Long id, Role role, AuthenticatedUser actor) {
+
         if (actor.getId().equals(id)) {
             throw new BadRequestException("You cannot change your own role");
         }
-        User user = userRepository.findByEmail(
-                        userRepository
-                                .findById(id)
-                                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id)).getEmail())
-                .orElseThrow();
+
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found with id: " + id));
+
         user.setRole(role);
+
         return AuthService.toResponse(AuthenticatedUser.from(user));
     }
 }
