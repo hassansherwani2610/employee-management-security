@@ -21,4 +21,7 @@ public class JwtProperties {
 
     @Min(1)
     private long accessTokenExpirationMinutes;
+
+    @Min(1)
+    private long refreshTokenExpirationDays;
 }

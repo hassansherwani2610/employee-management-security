@@ -30,4 +30,8 @@ public class User extends BaseEntity {
     @OneToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "employee_id", unique = true, foreignKey = @ForeignKey(name = "fk_users_employee"))
     private Employee employee;
+
+    @Builder.Default
+    @Column(name = "token_version", nullable = false, columnDefinition = "integer default 0")
+    private int tokenVersion = 0;
 }
